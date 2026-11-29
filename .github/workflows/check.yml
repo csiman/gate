@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write        # 改动：read → write（runmark 要 push）
+  contents: write
   pages: write
   id-token: write
 
@@ -23,13 +23,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0        # 改动：完整历史，保证 pull --rebase 可用
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: 'pip'          # 改动：缓存依赖，省每次安装时间
+          cache: 'pip'
 
       - name: Install dependencies
         run: pip install -r requirements.txt
@@ -48,7 +48,7 @@ jobs:
             "https://api.github.com/repos/$GITHUB_REPOSITORY/pages")
           echo "Pages API status: $code"
           if [ "$code" = "404" ]; then
-            echo "首次运行：启用 GitHub Pages (build_type = workflow)"
+            echo "first run: enabling GitHub Pages"
             curl -sS -X POST \
               -H "Authorization: Bearer $GITHUB_TOKEN" \
               -H "Content-Type: application/json" \
@@ -83,12 +83,12 @@ jobs:
 
           git add runmark.txt
           if git diff --staged --quiet; then
-            echo "无变化，跳过提交"
+            echo "no change, skip commit"
           else
             git commit -m "chore: runmark $TS [skip ci]"
-            git pull --rebase --autostash origin main || true
+            git pull --rebase --autostash || true
             git push
           fi
 
       - name: Show site URL
-        run: echo "site: ${{ steps.deployment.outputs.page_url }}"
+        run: 'echo "site: ${{ steps.deployment.outputs.page_url }}"'
