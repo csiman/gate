@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write        # 改动：read → write（runmark 要 push）
   pages: write
   id-token: write
 
@@ -18,14 +18,18 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # 改动：完整历史，保证 pull --rebase 可用
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: 'pip'          # 改动：缓存依赖，省每次安装时间
 
       - name: Install dependencies
         run: pip install -r requirements.txt
@@ -33,23 +37,22 @@ jobs:
       - name: Get VPN Gate nodes + check via Cloudflare Worker + build page
         run: python vpngate.py
         env:
-          # 已部署的检测 Worker (不要改动: 检测统一走这里)
           CHECK_WORKER: ${{ secrets.DOMAIN }}
           CHECK_CONCURRENCY: "32"
           CHECK_TIMEOUT: "90"
 
-      - name: Ensure GitHub Pages is enabled (one-time auto setup)
+      - name: Enable GitHub Pages (first run only)
         run: |
           code=$(curl -s -o /dev/null -w '%{http_code}' \
             -H "Authorization: Bearer $GITHUB_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/pages")
           echo "Pages API status: $code"
           if [ "$code" = "404" ]; then
-            echo "首次运行: 启用 GitHub Pages (source = GitHub Actions, 目录 /public)"
-            curl -sS -X PUT \
+            echo "首次运行：启用 GitHub Pages (build_type = workflow)"
+            curl -sS -X POST \
               -H "Authorization: Bearer $GITHUB_TOKEN" \
               -H "Content-Type: application/json" \
-              -d '{"build_type":"workflow","source":{"branches":["main"],"path":"/public"}}' \
+              -d '{"build_type":"workflow"}' \
               "https://api.github.com/repos/$GITHUB_REPOSITORY/pages"
             echo
             sleep 10
@@ -69,5 +72,23 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
+      - name: Update runmark
+        if: success()
+        run: |
+          TS=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+          echo "$TS | run #${{ github.run_number }}" > runmark.txt
+
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add runmark.txt
+          if git diff --staged --quiet; then
+            echo "无变化，跳过提交"
+          else
+            git commit -m "chore: runmark $TS [skip ci]"
+            git pull --rebase --autostash origin main || true
+            git push
+          fi
+
       - name: Show site URL
-        run: 'echo "site: https://csiman.github.io/gate/ (deploy outcome: ${{ steps.deployment.outcome }})"'
+        run: echo "site: ${{ steps.deployment.outputs.page_url }}"
